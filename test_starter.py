@@ -1,7 +1,9 @@
 """Checks hackathon.py without calling PipesHub:  python -m unittest"""
 import hashlib
 import hmac
+import json
 import os
+import threading
 import time
 import unittest
 from unittest import mock
@@ -47,6 +49,55 @@ class Tickets(unittest.TestCase):
             self.assertEqual(post.call_args.kwargs["json"], {"status": "In Review"})
             Hackathon().comment_ticket("HELP-1", "hi")
             self.assertEqual(post.call_args.args[0], "https://ph.example/claim/api/tickets/HELP-1/comment")
+
+
+KEY = "0b8c3a52-6f1e-4c9a-9d7e-2a4b6c8d0e1f"  # an agent key: a UUID
+BOT = {"messageType": "bot_response", "content": "Yes, HELP-3.", "createdAt": "2026-12-11T10:01:00Z", "citations": [
+    {"citationData": {"content": "dim 768", "metadata": {"recordName": "SRE-7", "webUrl": "https://j/SRE-7"}}}]}
+ANSWER = {"answer": "Yes, HELP-3.", "citations": [{"title": "SRE-7", "url": "https://j/SRE-7", "text": "dim 768"}]}
+
+
+class Ask(unittest.TestCase):
+    """ask() offline: the SDK is a fake that replays events and then, like PipesHub at times, keeps the stream open."""
+
+    def setUp(self):
+        self.hold = threading.Event()  # set: the fake stream closes
+        self.addCleanup(self.hold.set)
+
+    def ask(self, *events, stays_open=True):
+        def frames():
+            for name, data in events:
+                yield mock.Mock(event=name, data=data)
+            if stays_open:
+                self.hold.wait(30)
+        ps = mock.MagicMock()
+        ps.__enter__.return_value = ps
+        ps.agents.stream_agent_conversation.return_value.__enter__.return_value = frames()
+        with mock.patch("hackathon.Pipeshub", return_value=ps):
+            start = time.monotonic()
+            try:
+                return Hackathon().ask("seen <this>?", KEY)
+            finally:
+                self.assertLess(time.monotonic() - start, 5)  # never waits for the stream to close
+                call = ps.agents.stream_agent_conversation.call_args.kwargs
+                self.assertEqual((call["agent_key"], call["query"]), (KEY, "seen ‹this›?"))  # angle brackets swapped
+
+    def test_returns_at_the_root_run_finished_while_the_stream_stays_open(self):
+        sub = {"result": {"conversation": {"messages": []}}}
+        out = self.ask(
+            ("RUN_STARTED", json.dumps({"runId": "r"})),
+            ("RUN_STARTED", json.dumps({"runId": "s1", "parentRunId": "r"})),
+            ("RUN_FINISHED", json.dumps(dict(sub, runId="s1", parentRunId="r"))),  # a sub-agent's, marked
+            ("RUN_FINISHED", json.dumps(dict(sub, runId="s2"))),                    # a sub-agent's, another run id
+            ("RUN_FINISHED", json.dumps({"runId": "r", "result": {"conversation": {"messages": [
+                {"messageType": "user_query"}, BOT]}}})))
+        self.assertEqual(out, ANSWER)
+
+    def test_errors(self):
+        with self.assertRaisesRegex(RuntimeError, "agent error"):
+            self.ask(("RUN_ERROR", json.dumps({"message": "boom"})))
+        with self.assertRaisesRegex(RuntimeError, "before the agent finished"):
+            self.ask(("RUN_STARTED", "{}"), stays_open=False)
 
 
 if __name__ == "__main__":

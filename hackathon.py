@@ -131,29 +131,36 @@ def _is_key(agent: str) -> bool:
 
 
 def _final_payload(events) -> dict:
-    """The run's last payload: the one carrying the saved conversation. Raises on an agent error.
+    """The root run's payload: the one carrying the saved conversation. Raises on an agent error.
 
-    PipesHub 1.3 streams AG-UI events (RUN_FINISHED, RUN_ERROR); older servers sent complete/error.
+    Returns at the root RUN_FINISHED, the run's last event, without waiting for the stream to close: a proxy on the
+    way can hold the connection open after it. PipesHub 1.3 streams AG-UI events (RUN_FINISHED, RUN_ERROR); older
+    servers sent complete/error.
     """
-    done = None
+    root = None
     for e in events:
-        if e.event not in ("error", "RUN_ERROR", "complete", "RUN_FINISHED"):
-            continue
         try:
-            data = json.loads(e.data) if isinstance(e.data, str) else (e.data or {})
+            data = json.loads(e.data) if isinstance(e.data, str) else e.data
         except ValueError:
-            data = {}
-        if isinstance(data, dict) and data.get("parentRunId"):
+            data = None
+        data = data if isinstance(data, dict) else {}
+        kind = e.event or data.get("type") or ""
+        if kind not in ("RUN_STARTED", "error", "RUN_ERROR", "complete", "RUN_FINISHED"):
+            continue
+        if data.get("parentRunId") or data.get("parent_run_id"):
             continue  # a sub-agent's frame: its parent gets it as a tool result, the run goes on
-        if e.event in ("error", "RUN_ERROR"):
+        run = data.get("runId")
+        if kind == "RUN_STARTED":
+            root = root or run  # the first run to start is the root
+            continue
+        if root and run and run != root:
+            continue  # another run's end: a sub-agent's
+        if kind in ("error", "RUN_ERROR"):
             raise RuntimeError(f"PipesHub agent error: {e.data}")
-        if isinstance(data, dict):
-            data = data.get("result", data)  # AG-UI wraps the payload in "result"
-        if isinstance(data, dict) and "conversation" in data:  # a root RUN_FINISHED without one is no answer
-            done = data
-    if done is None:
-        raise RuntimeError("PipesHub closed the stream before the agent finished")
-    return done
+        payload = data.get("result", data)  # AG-UI wraps the payload in "result"
+        if isinstance(payload, dict) and "conversation" in payload:  # a root RUN_FINISHED without one is no answer
+            return payload
+    raise RuntimeError("PipesHub closed the stream before the agent finished")
 
 
 def _answer(payload: dict) -> dict:
