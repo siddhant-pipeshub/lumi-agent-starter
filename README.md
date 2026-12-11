@@ -29,21 +29,21 @@ in is the hackathon.**
 ## Setup
 
 Fork [lumi](https://github.com/siddhant-pipeshub/lumi) and [lumi-docs](https://github.com/siddhant-pipeshub/lumi-docs)
-and give the portal both links. Then:
+and enter both links on the portal's **Setup** page (the first screen after you sign in). Then:
 
 ```bash
 uv venv && uv pip install -r requirements.txt          # or: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 . .venv/bin/activate
-cp .env.example .env                                    # fill it in from the portal's Settings page
+cp .env.example .env                                    # fill it in from the portal's Setup page
 python -m unittest                                      # checks the wiring; calls nothing
 ```
 
 | `.env` | From |
 |---|---|
 | `PIPESHUB_URL` | the portal |
-| `PIPESHUB_TOKEN` | sign in to PipesHub as your engineer: Developer settings → Personal access tokens |
-| `PORTAL_URL`, `PORTAL_TOKEN` | the portal's Settings page |
-| `WEBHOOK_SECRET` | the portal's Settings page, only for webhooks |
+| `PIPESHUB_TOKEN` | the portal's Setup page, step 2: **Create my PipesHub token** (shown once, valid 7 days) |
+| `PORTAL_URL`, `PORTAL_TOKEN` | the portal's Setup page, step 5 (the `.env` block) |
+| `WEBHOOK_SECRET` | the portal's Setup page, step 4, only for webhooks |
 
 Your **coding agent** runs on **your own LLM key** (Claude Code, Codex, aider, pi, your own...). PipesHub asks are on
 us, up to the cap the portal shows, so make each one count.
@@ -55,7 +55,7 @@ python agent.py            # webhook: POST /webhook on :8080
 python agent.py --poll     # polling
 ```
 
-- **Webhook.** Put your public https URL, ending in `/webhook`, in the portal's Settings. A tunnel or a reverse
+- **Webhook.** Put your public https URL, ending in `/webhook`, on the portal's Setup page (step 4). A tunnel or a reverse
   proxy in front of port 8080 is fine; private addresses are refused. Every event is delivered and signed:
   `X-Hackathon-Signature` is `sha256=` + the hex HMAC-SHA256 of `X-Hackathon-Timestamp + "." + body` with your
   `WEBHOOK_SECRET`. `agent.py` checks it for you.

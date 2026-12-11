@@ -142,5 +142,5 @@ if __name__ == "__main__":
         poll(a.every)
     else:
         if not hack.webhook_secret:
-            raise SystemExit("WEBHOOK_SECRET is empty: copy it from the portal's Settings page")
+            raise SystemExit("WEBHOOK_SECRET is empty: copy it from the portal's Setup page (step 4)")
         app.run(host="0.0.0.0", port=a.port)
