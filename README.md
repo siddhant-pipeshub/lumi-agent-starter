@@ -1,86 +1,149 @@
 # Lumi agent starter
 
-**Lumi**, Lumenfold's helpdesk bot, just broke. You'll build the agent that handles it end to end: it reacts to
+**Lumi**, Lumenfold's helpdesk bot, just broke. You'll build the agent that handles it end to end. It reacts to
 events from the hackathon portal, uses **PipesHub** to find the company's knowledge and to act in Jira, Confluence,
 Slack and Mail, and hands the code to **your coding agent**. Every step shows up live on the portal's Home page.
 
+This repo has no code. **You write all of it**, in any language: receiving events, calling PipesHub, driving your
+coding agent. What we give you is below: our endpoints, the events they send, and the flow they expect.
+
+## Who does what
+
+| Actor | What it is |
+|---|---|
+| **The portal** (ours) | Starts a run when you post a trigger, and sends you events by webhook or polling. |
+| **PipesHub** (ours) | Three agents (`triage`, `comms`, `docs`) acting as your engineer. Every Jira, Slack, Mail and Confluence change goes through them, and only when you ask. |
+| **Your agent** (yours) | Your code. It reacts to each event and decides what to ask PipesHub. |
+| **Your coding agent** (yours) | It fixes code and docs in **your forks**, and opens and merges the PRs with your own GitHub key and your own LLM key. |
+
 ## The flow
 
-1. **Trigger.** In the portal you post a ready-made ticket (Tracker), send a ready-made mail (Mail) or post a
-   ready-made alert (Chat).
-2. **Event.** Your agent gets it, by webhook or by polling.
-3. **Investigate.** Ask PipesHub: seen before? the fix? the owner? which code?
-4. **Ticket.** From a mail or an alert, ask PipesHub to create the ticket and reply in the thread or mail with its key.
-5. **Fix.** Your coding agent fixes the code and opens a PR in **your fork** of
-   [lumi](https://github.com/siddhant-pipeshub/lumi).
-6. **Update.** Ask PipesHub to comment the PR link on the ticket and move it to In Review.
-7. **Write-up.** Ask PipesHub to write a Wiki (Confluence) page: what was wrong and how it was fixed.
-8. **Merge.** Your agent merges the PR in your fork, with your own GitHub key.
-9. **Event `pr.merged`,** with the diff.
-10. **Docs.** Send PipesHub the diff and ask which docs pages are now wrong.
-11. **Docs fix.** Your coding agent opens a PR in your fork of
-    [lumi-docs](https://github.com/siddhant-pipeshub/lumi-docs) and merges it. You get `docs.merged`, and the
-    portal's Docs page shows your fork.
-12. **Close.** Ask PipesHub to mark the ticket Done and post a summary in the thread or mail.
-
-`agent.py` has one function per event, with these steps in its docstring. They only log for now: **filling them
-in is the hackathon.**
+| # | Step | Who | How |
+|---|---|---|---|
+| 1 | **Trigger**: post a ready-made ticket (Tracker), mail (Mail) or alert (Chat) | you | a click in the portal |
+| 2 | **Event**: `ticket.created`, `email.received` or `slack.alert` | portal → your agent | webhook or polling |
+| 3 | **Investigate**: seen before? the fix? the owner? which code? | your agent | ask PipesHub `triage` |
+| 4 | **Ticket** (mail and alert only): create it, then reply in the thread or mail with its key | your agent | ask `triage` to create it, `comms` to reply |
+| 5 | **Fix**: fix the code, open a PR in your fork of [lumi](https://github.com/siddhant-pipeshub/lumi) | your coding agent | GitHub |
+| 6 | **Update**: comment the PR link on the ticket, move it to In Review | your agent | ask `comms` (or `triage`) |
+| 7 | **Write-up**: a Wiki (Confluence) page, what was wrong and how it was fixed | your agent | ask `comms` |
+| 8 | **Merge** the PR in your fork | your agent or coding agent | GitHub |
+| 9 | **Event `pr.merged`**, with the diff | portal → your agent | webhook or polling |
+| 10 | **Docs**: which docs pages does this diff make wrong? | your agent | ask `docs` |
+| 11 | **Docs fix**: PR in your fork of [lumi-docs](https://github.com/siddhant-pipeshub/lumi-docs), merged; you get `docs.merged` and the portal's Docs page shows your fork | your coding agent | GitHub |
+| 12 | **Close**: mark the ticket Done, post a summary in the thread or mail | your agent | ask `comms` |
 
 ## Setup
 
-Fork [lumi](https://github.com/siddhant-pipeshub/lumi) and [lumi-docs](https://github.com/siddhant-pipeshub/lumi-docs)
-and enter both links on the portal's **Setup** page (the first screen after you sign in). Then:
-
-```bash
-uv venv && uv pip install -r requirements.txt          # or: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-. .venv/bin/activate
-cp .env.example .env                                    # fill it in from the portal's Setup page
-python -m unittest                                      # checks the wiring; calls nothing
-```
+1. Sign in to the portal. The first screen, **Setup**, walks you through it.
+2. Fork [lumi](https://github.com/siddhant-pipeshub/lumi) and [lumi-docs](https://github.com/siddhant-pipeshub/lumi-docs),
+   and enter both links on Setup.
+3. `cp .env.example .env` and fill it in from Setup. Never commit `.env`.
 
 | `.env` | From |
 |---|---|
-| `PIPESHUB_URL` | the portal |
-| `PIPESHUB_TOKEN` | the portal's Setup page, step 4: **Create my PipesHub token** (shown once, valid 7 days) |
-| `PORTAL_URL`, `PORTAL_TOKEN` | the portal's Setup page, step 5 (the `.env` block) |
-| `WEBHOOK_SECRET` | the portal's Setup page, step 3, only for webhooks |
+| `PIPESHUB_URL` | the portal (no trailing `/api/v1`) |
+| `PIPESHUB_TOKEN` | Setup: **Create my PipesHub token** (shown once, valid 7 days) |
+| `PORTAL_URL`, `PORTAL_TOKEN` | Setup: the `.env` block. `PORTAL_URL` ends in `/claim` |
+| `WEBHOOK_SECRET` | Setup: the webhook's signing secret (only for webhooks) |
 
-Your **coding agent** runs on **your own LLM key** (Claude Code, Codex, aider, pi, your own...). PipesHub asks are on
-us, up to the cap the portal shows, so make each one count.
+Your **coding agent** runs on **your own LLM key** (Claude Code, Codex, aider, your own...). PipesHub asks are on us,
+up to the cap the portal shows, so make each one count.
 
-## Run
+## The portal API
 
-```bash
-python agent.py            # webhook: POST /webhook on :8080
-python agent.py --poll     # polling
+Every call sends `Authorization: Bearer $PORTAL_TOKEN`. A wrong or missing token gets `401`.
+
+### `GET $PORTAL_URL/api/me`
+
+```json
+{"engineer": {"name": "...", "email": "..."},
+ "pipeshub_url": "https://...",
+ "agents": {"triage": "<agent key>", "comms": "<agent key>", "docs": "<agent key>"},
+ "forks": {"app": "https://github.com/you/lumi", "docs": "https://github.com/you/lumi-docs"}}
 ```
 
-- **Webhook.** Put your public https URL, ending in `/webhook`, on the portal's Setup page (step 3). A tunnel or a reverse
-  proxy in front of port 8080 is fine; private addresses are refused. Every event is delivered and signed:
-  `X-Hackathon-Signature` is `sha256=` + the hex HMAC-SHA256 of `X-Hackathon-Timestamp + "." + body` with your
-  `WEBHOOK_SECRET`. `agent.py` checks it for you.
-- **Polling** needs no public URL, but the portal returns **only the latest event**. If two arrive between polls,
-  you see the second one only.
+### Events
 
-## `hackathon.py`
+Every event is `{"id": 12, "type": "slack.alert", "ts": "2026-12-12T10:04:05Z", "data": {...}}`. Ids only grow.
 
-One class, `Hackathon`:
-
-| Call | Does |
+| `type` | `data` |
 |---|---|
-| `ask(question, agent="triage")` | asks a PipesHub agent, or has it act. Returns `{"answer", "citations"}`. A minute or two. |
-| `me()` | your engineer, your three agent keys and your forks |
-| `latest_event()` | the latest event, or `None` |
-| `verify_webhook(headers, body)` | `True` when a webhook really came from the portal |
+| `ticket.created` | `{bug, ticket: {key, summary, description, reporter, url}}` |
+| `email.received` | `{bug, email: {id, thread_id, from, to, subject, body}}` |
+| `slack.alert` | `{bug, message: {channel, channel_id, ts, user, text}}` |
+| `pr.merged` | `{repo: "app", fork, diff, pr: {number, title, url, author, merged_at}}` |
+| `docs.merged` | `{repo: "docs", fork, diff, pr: {number, title, url, author, merged_at}}` |
+
+- Tickets that PipesHub creates for you don't send `ticket.created`.
+- `pr.merged` doesn't carry the ticket key. Put it in your PR title, or remember it yourself.
+
+You get the events in one of two ways.
+
+**Polling** needs no public URL:
+
+```
+GET $PORTAL_URL/api/events?since=<cursor>
+→ {"events": [...], "next_cursor": "12", "has_more": false}
+```
+
+- It returns **every** event after the cursor, oldest first, 100 a page. `since=0` means from the start.
+- Pass `next_cursor` back as `since` next time, and you never miss an event, however slowly you poll.
+- On start, page through to the end first if you don't want to rerun old events.
+
+**Webhook.** Put your public https URL on Setup. A tunnel or a reverse proxy is fine; private addresses are refused.
+
+- Each event is POSTed as the JSON body, with these headers:
+  - `X-Hackathon-Event: <type>`
+  - `X-Hackathon-Event-Id: <id>`
+  - `X-Hackathon-Timestamp: <unix seconds>`
+  - `X-Hackathon-Signature: sha256=<hex>`
+- `<hex>` is the HMAC-SHA256 of `timestamp + "." + raw body`, keyed with your `WEBHOOK_SECRET`. To check it:
+  1. recompute it over the **raw** body bytes, before you parse them;
+  2. compare in constant time;
+  3. refuse a timestamp more than a few minutes old.
+- Answer `2xx` within **5 s**, and do the work in the background: PipesHub asks take minutes.
+- A timeout, `408`, `429` or `5xx` is retried, up to 4 attempts. The same event id can arrive twice, so handle each
+  id once.
+- Setup's **Resend** sends an event again.
+
+## The PipesHub API
+
+PipesHub acts as your engineer: it sees only what they may see, and its actions are theirs. You can open your agents
+in PipesHub and read or change their prompts.
 
 | Agent | Does |
 |---|---|
-| `triage` | investigates (Jira, Confluence, Slack, GitHub); creates and updates Jira tickets |
-| `comms` | Slack, Mail and Confluence write-ups |
-| `docs` | knows the docs repo |
+| `triage` | Investigates across Jira, Confluence, Slack and GitHub. Creates and updates Jira tickets. |
+| `comms` | Replies in Slack threads and Mail. Updates Jira tickets. Writes Confluence pages. |
+| `docs` | Knows the docs repo. It only reads. |
 
-PipesHub acts as your engineer: it sees only what they may see, and its actions are theirs. You can open your
-agents in PipesHub and change their prompts.
+Ask one with your PipesHub token and the agent's key from `/api/me`:
+
+```
+POST $PIPESHUB_URL/api/v1/agents/<agent key>/conversations/stream
+Authorization: Bearer $PIPESHUB_TOKEN
+Content-Type: application/json
+
+{"query": "Have we seen 'expected dim: 768, got 1024' before?", "chatMode": "quick"}
+```
+
+The reply is a Server-Sent Events stream. There's also an official Python SDK,
+[`pipeshub-sdk`](https://pypi.org/project/pipeshub-sdk/): `agents.stream_agent_conversation(agent_key=..., query=..., chat_mode="quick")`.
+
+Things we learned the hard way:
+
+- **Stream it.** An agent run takes one to three minutes. A plain request that stays silent that long is cut at
+  100 s by the proxy in front of PipesHub. Set your client's timeout to about 10 minutes.
+- **The answer is in the last root `RUN_FINISHED` event** (older servers send `complete`).
+  - Its JSON data, sometimes wrapped in `"result"`, has `conversation.messages`.
+  - Take the last message whose `messageType` is `bot_response`. It has `content` and `citations`.
+- **Skip events whose data has a `parentRunId`.** They come from a sub-agent, and the run goes on after them.
+- **`RUN_ERROR`** (older: `error`) means the run failed.
+- **No `<` or `>` in the query.** PipesHub refuses a query that looks like HTML. Replace them, in emails, logs and
+  code, with look-alikes such as `‹ ›`.
+- **Name things exactly** when you ask it to act: the Jira key, the Slack channel id and message `ts`, the mail id. It
+  doesn't guess well.
 
 ## Start again
 
