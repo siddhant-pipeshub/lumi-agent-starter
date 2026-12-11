@@ -2,12 +2,13 @@
 
     from hackathon import Hackathon
     hack = Hackathon()                      # reads .env
-    hack.me()                               # your engineer, agent keys and forks
+    hack.me()                               # your engineer and forks
+    hack.agents()                           # your PipesHub agents: [{key, name, description}]
     hack.events(since)                      # every event after the cursor: {events, next_cursor, has_more}
     hack.verify_webhook(headers, body)      # True when a webhook really came from PipesHub
     hack.comment_ticket("HELP-12", "PR: https://github.com/me/lumi/pull/3")   # comment on your own ticket
     hack.set_status("HELP-12", "In Review")                                   # In Progress | In Review | Done
-    hack.ask("Have we seen 'expected dim: 768, got 1024' before?")   # {"answer": ..., "citations": [...]}
+    hack.ask("Have we seen 'expected dim: 768, got 1024' before?", agent_key)   # {"answer": ..., "citations": [...]}
 
 Listening for events (a webhook server or a polling loop) and deciding what to do with each one is yours to write.
 
@@ -40,38 +41,44 @@ class Hackathon:
         self.events_url = os.environ["PIPESHUB_EVENTS_URL"].rstrip("/")   # ends in /claim
         self.events_token = os.environ["PIPESHUB_EVENTS_TOKEN"]
         self.webhook_secret = os.environ.get("WEBHOOK_SECRET", "")   # only needed for webhooks
-        self.agents = None  # {"triage": key, "comms": key, "docs": key}, from me() on the first ask()
 
     # ---- PipesHub: the one call that does the work ------------------------------------------------------------
 
-    def ask(self, question: str, agent: str = "triage") -> dict:
-        """Ask one of your engineer's PipesHub agents, or have it act: "triage", "comms" or "docs".
+    def _pipeshub(self, **kwargs) -> Pipeshub:
+        auth = models.Security(bearer_auth=self.pipeshub_token)
+        return Pipeshub(server_url=self.pipeshub_url + "/api/v1", security=auth, **kwargs)
+
+    def agents(self) -> list[dict]:
+        """Your engineer's PipesHub agents, from the SDK's agents.list_agents(): [{key, name, description}].
+        Pick the one you want and pass its key to ask()."""
+        with self._pipeshub() as ps:
+            res = ps.agents.list_agents(limit=100)
+        return [{"key": a.key, "name": a.name, "description": a.description} for a in res.agents]
+
+    def ask(self, question: str, agent: str) -> dict:
+        """Ask one of your engineer's PipesHub agents, or have it act. agent: its key from agents() (or its name).
 
         Returns {"answer": str, "citations": [{"title", "url", "text"}]}. Takes a minute or two.
-            triage: investigates (Jira, Confluence, Slack, GitHub) and creates or updates Jira tickets
-            comms:  Slack, Mail and Confluence write-ups
-            docs:   the docs repo
         """
-        if self.agents is None:
-            self.agents = self.me()["agents"]
+        if not _is_key(agent):
+            by_name = {a["name"]: a["key"] for a in self.agents()}
+            if agent not in by_name:
+                raise ValueError(f"No PipesHub agent named {agent!r}: you have {sorted(by_name)}")
+            agent = by_name[agent]
         # PipesHub refuses a query that looks like HTML, so angle brackets (emails, logs, code) become look-alikes.
         question = question.replace("<", "‹").replace(">", "›")
-        auth = models.Security(bearer_auth=self.pipeshub_token)
         # Agent runs take minutes; the SDK's default timeout is shorter.
-        with Pipeshub(server_url=self.pipeshub_url + "/api/v1", security=auth, timeout_ms=600_000) as ps:
+        with self._pipeshub(timeout_ms=600_000) as ps:
             # Streamed, so the reply starts at once: a proxy that cuts a silent request (Cloudflare: 100 s) keeps
             # the connection while the agent works.
-            with ps.agents.stream_agent_conversation(
-                agent_key=self.agents[agent], query=question, chat_mode="quick",
-            ) as events:
+            with ps.agents.stream_agent_conversation(agent_key=agent, query=question, chat_mode="quick") as events:
                 payload = _final_payload(events)
         return _answer(payload)
 
     # ---- PipesHub events ---------------------------------------------------------------------------------------
 
     def me(self) -> dict:
-        """{engineer: {name, email}, pipeshub_url, pipeshub_token_hint, agents: {triage, comms, docs},
-        forks: {app, docs}}"""
+        """{engineer: {name, email}, pipeshub_url, pipeshub_token_hint, forks: {app, docs}}"""
         return self._get("/api/me").json()
 
     def events(self, since: str | int = 0) -> dict:
@@ -118,6 +125,10 @@ class Hackathon:
 
 
 # ---- reading PipesHub's stream ------------------------------------------------------------------------------------
+
+def _is_key(agent: str) -> bool:
+    return len(agent) == 36 and agent.count("-") == 4  # agent keys are UUIDs
+
 
 def _final_payload(events) -> dict:
     """The run's last payload: the one carrying the saved conversation. Raises on an agent error.
