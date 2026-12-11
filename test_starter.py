@@ -55,7 +55,6 @@ KEY = "0b8c3a52-6f1e-4c9a-9d7e-2a4b6c8d0e1f"  # an agent key: a UUID
 BOT = {"messageType": "bot_response", "content": "Yes, HELP-3.", "createdAt": "2026-12-11T10:01:00Z", "citations": [
     {"citationData": {"content": "dim 768", "metadata": {"recordName": "SRE-7", "webUrl": "https://j/SRE-7"}}}]}
 ANSWER = {"answer": "Yes, HELP-3.", "citations": [{"title": "SRE-7", "url": "https://j/SRE-7", "text": "dim 768"}]}
-CREATED = ("CUSTOM", json.dumps({"type": "CUSTOM", "name": "conversation_created", "value": {"conversationId": "c9"}}))
 
 
 class Ask(unittest.TestCase):
@@ -65,7 +64,7 @@ class Ask(unittest.TestCase):
         self.hold = threading.Event()  # set: the fake stream closes
         self.addCleanup(self.hold.set)
 
-    def ask(self, *events, saved=None, stays_open=True):
+    def ask(self, *events, stays_open=True):
         def frames():
             for name, data in events:
                 yield mock.Mock(event=name, data=data)
@@ -74,13 +73,10 @@ class Ask(unittest.TestCase):
         ps = mock.MagicMock()
         ps.__enter__.return_value = ps
         ps.agents.stream_agent_conversation.return_value.__enter__.return_value = frames()
-        running = {"status": "Inprogress", "messages": [{"messageType": "user_query", "content": "seen?"}]}
-        with mock.patch("hackathon.Pipeshub", return_value=ps), mock.patch("hackathon.ASK_POLL", 0.01), \
-                mock.patch("hackathon.requests.get") as get:
-            get.return_value.json.return_value = {"conversation": saved or running}
+        with mock.patch("hackathon.Pipeshub", return_value=ps):
             start = time.monotonic()
             try:
-                return Hackathon().ask("seen <this>?", KEY), get
+                return Hackathon().ask("seen <this>?", KEY)
             finally:
                 self.assertLess(time.monotonic() - start, 5)  # never waits for the stream to close
                 call = ps.agents.stream_agent_conversation.call_args.kwargs
@@ -88,7 +84,7 @@ class Ask(unittest.TestCase):
 
     def test_returns_at_the_root_run_finished_while_the_stream_stays_open(self):
         sub = {"result": {"conversation": {"messages": []}}}
-        out, _ = self.ask(
+        out = self.ask(
             ("RUN_STARTED", json.dumps({"runId": "r"})),
             ("RUN_STARTED", json.dumps({"runId": "s1", "parentRunId": "r"})),
             ("RUN_FINISHED", json.dumps(dict(sub, runId="s1", parentRunId="r"))),  # a sub-agent's, marked
@@ -97,22 +93,9 @@ class Ask(unittest.TestCase):
                 {"messageType": "user_query"}, BOT]}}})))
         self.assertEqual(out, ANSWER)
 
-    def test_reads_the_saved_answer_when_the_stream_never_finishes(self):
-        saved = {"status": "Complete", "messages": [BOT, {"messageType": "user_query", "createdAt": "2026-12-11T10:00:00Z"}]}
-        out, get = self.ask(("RUN_STARTED", json.dumps({"runId": "r"})), CREATED, saved=saved)
-        self.assertEqual(out, ANSWER)
-        self.assertEqual(get.call_args.args[0], f"https://ph.example/api/v1/agents/{KEY}/conversations/c9")
-        self.assertEqual(get.call_args.kwargs["headers"], {"Authorization": "Bearer t"})
-
-    def test_reads_the_saved_answer_when_the_stream_closes_early(self):
-        out, _ = self.ask(CREATED, saved={"status": "Complete", "messages": [BOT]}, stays_open=False)
-        self.assertEqual(out, ANSWER)
-
     def test_errors(self):
         with self.assertRaisesRegex(RuntimeError, "agent error"):
             self.ask(("RUN_ERROR", json.dumps({"message": "boom"})))
-        with self.assertRaisesRegex(RuntimeError, "agent error: rate limited"):
-            self.ask(CREATED, saved={"status": "Failed", "failReason": "rate limited", "messages": []})
         with self.assertRaisesRegex(RuntimeError, "before the agent finished"):
             self.ask(("RUN_STARTED", "{}"), stays_open=False)
 

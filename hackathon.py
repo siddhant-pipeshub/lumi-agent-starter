@@ -19,11 +19,8 @@ import hashlib
 import hmac
 import json
 import os
-import queue
-import threading
 import time
 from pathlib import Path
-from urllib.parse import quote
 
 import requests
 from pipeshub_sdk import Pipeshub, models
@@ -35,9 +32,6 @@ if Path(".env").exists():
         if line and not line.startswith("#") and "=" in line:
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
-
-ASK_TIMEOUT = 600  # seconds: the longest an ask() waits for its answer
-ASK_POLL = 2       # seconds between reads of the saved conversation while the run goes on
 
 
 class Hackathon:
@@ -78,52 +72,8 @@ class Hackathon:
             # Streamed, so the reply starts at once: a proxy that cuts a silent request (Cloudflare: 100 s) keeps
             # the connection while the agent works.
             with ps.agents.stream_agent_conversation(agent_key=agent, query=question, chat_mode="quick") as events:
-                payload = self._wait_for_answer(events, agent)
+                payload = _final_payload(events)
         return _answer(payload)
-
-    def _wait_for_answer(self, events, agent_key: str) -> dict:
-        """The saved conversation, from whichever comes first: the root RUN_FINISHED on the stream, or the answer
-        PipesHub saved, read every ASK_POLL seconds once the stream named the conversation. PipesHub may keep the
-        stream open after RUN_FINISHED, and a stream can break while the run still finishes."""
-        done, conv = queue.Queue(), {}
-
-        def read():
-            try:
-                done.put((True, _final_payload(events, conv)))
-            except Exception as e:  # noqa: BLE001 - raised below, in the caller's thread
-                done.put((False, e))
-        threading.Thread(target=read, daemon=True).start()
-        deadline, broke = time.monotonic() + ASK_TIMEOUT, None
-        while time.monotonic() < deadline:
-            try:
-                ok, value = done.get(timeout=ASK_POLL)
-                if ok:
-                    return value
-                if isinstance(value, AgentError) or not conv.get("id"):
-                    raise value
-                broke = value  # the stream ended without the answer: the saved conversation may still get it
-            except queue.Empty:
-                pass
-            saved = conv.get("id") and self._saved_conversation(agent_key, conv["id"])
-            if saved:
-                return saved
-        raise broke or TimeoutError(f"No answer from PipesHub in {ASK_TIMEOUT} s")
-
-    def _saved_conversation(self, agent_key: str, conversation_id: str) -> dict | None:
-        """{"conversation"} once PipesHub has saved the agent's answer, else None. A GET: it is not an ask."""
-        try:
-            url = f"{self.pipeshub_url}/api/v1/agents/{quote(agent_key)}/conversations/{quote(conversation_id)}"
-            r = requests.get(url, headers={"Authorization": f"Bearer {self.pipeshub_token}"}, timeout=30)
-            r.raise_for_status()
-            conv = r.json().get("conversation") or {}
-        except (requests.RequestException, ValueError, AttributeError):
-            return None  # read it again next time
-        if conv.get("status") in ("Failed", "Stopped"):
-            raise AgentError(f"PipesHub agent error: {conv.get('failReason') or conv['status']}")
-        msgs = sorted(conv.get("messages") or [], key=lambda m: m.get("createdAt") or "")  # PipesHub sends newest first
-        if not any(m.get("messageType") == "bot_response" for m in msgs):
-            return None  # still running: PipesHub saves only the question until the run ends
-        return {"conversation": dict(conv, messages=msgs)}
 
     # ---- PipesHub events ---------------------------------------------------------------------------------------
 
@@ -180,16 +130,12 @@ def _is_key(agent: str) -> bool:
     return len(agent) == 36 and agent.count("-") == 4  # agent keys are UUIDs
 
 
-class AgentError(RuntimeError):
-    """The PipesHub agent's run failed (RUN_ERROR, or a Failed conversation)."""
-
-
-def _final_payload(events, conv: dict | None = None) -> dict:
+def _final_payload(events) -> dict:
     """The root run's payload: the one carrying the saved conversation. Raises on an agent error.
 
-    Returns at the root RUN_FINISHED, without waiting for the stream to close: PipesHub may keep it open. Sets
-    conv["id"] when the stream names the conversation. PipesHub 1.3 streams AG-UI events (RUN_FINISHED, RUN_ERROR);
-    older servers sent complete/error.
+    Returns at the root RUN_FINISHED, the run's last event, without waiting for the stream to close: a proxy on the
+    way can hold the connection open after it. PipesHub 1.3 streams AG-UI events (RUN_FINISHED, RUN_ERROR); older
+    servers sent complete/error.
     """
     root = None
     for e in events:
@@ -199,8 +145,6 @@ def _final_payload(events, conv: dict | None = None) -> dict:
             data = None
         data = data if isinstance(data, dict) else {}
         kind = e.event or data.get("type") or ""
-        if kind == "CUSTOM" and data.get("name") == "conversation_created" and conv is not None:
-            conv["id"] = str((data.get("value") or {}).get("conversationId") or "") or None
         if kind not in ("RUN_STARTED", "error", "RUN_ERROR", "complete", "RUN_FINISHED"):
             continue
         if data.get("parentRunId") or data.get("parent_run_id"):
@@ -212,7 +156,7 @@ def _final_payload(events, conv: dict | None = None) -> dict:
         if root and run and run != root:
             continue  # another run's end: a sub-agent's
         if kind in ("error", "RUN_ERROR"):
-            raise AgentError(f"PipesHub agent error: {e.data}")
+            raise RuntimeError(f"PipesHub agent error: {e.data}")
         payload = data.get("result", data)  # AG-UI wraps the payload in "result"
         if isinstance(payload, dict) and "conversation" in payload:  # a root RUN_FINISHED without one is no answer
             return payload

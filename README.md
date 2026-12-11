@@ -172,22 +172,11 @@ Things we learned the hard way:
 - **The answer is in the root `RUN_FINISHED` event** (older servers send `complete`).
   - Its JSON data, sometimes wrapped in `"result"`, has `conversation.messages`.
   - Take the last message whose `messageType` is `bot_response`. It has `content` and `citations`.
-- **The stream may stay open after `RUN_FINISHED`: stop reading at the root `RUN_FINISHED`.** Don't wait for the
-  stream to close: that can take until your timeout, and a retry spends another ask.
+- **Stop reading at the root `RUN_FINISHED`.** It is the run's last event. Don't wait for the stream to close: a
+  proxy on the way can hold the connection open, and then your client waits until its timeout, and a retry spends
+  another ask. `hack.ask()` does this for you.
 - **Skip events from a sub-agent.** Their data has a `parentRunId`, or a `runId` other than the one in the first
   `RUN_STARTED`. The run goes on after them.
-- **If the stream stalls, read the saved conversation.** Early on, a `CUSTOM` event named `conversation_created`
-  carries `value.conversationId`. While the run goes on, PipesHub has saved only your question; its answer is saved
-  as a `bot_response` message when the run ends. Reading it is not an ask:
-
-  ```
-  GET $PIPESHUB_URL/api/v1/agents/<agent key>/conversations/<conversationId>
-  Authorization: Bearer $PIPESHUB_TOKEN
-  ```
-
-  It returns `{"conversation": {"status", "messages"}}`; sort `messages` by `createdAt`. `status` is `Inprogress`,
-  `Complete`, `Failed` or `Stopped`. `hack.ask()` does all this for you: it returns at the root `RUN_FINISHED`, or at the first
-  saved answer, read every 2 seconds.
 - **`RUN_ERROR`** (older: `error`) means the run failed.
 - **No `<` or `>` in the query.** PipesHub refuses a query that looks like HTML. Replace them, in emails, logs and
   code, with look-alikes such as `‹ ›`.
