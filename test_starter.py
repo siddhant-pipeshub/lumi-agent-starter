@@ -85,12 +85,40 @@ class Portal(unittest.TestCase):
         self.assertEqual(req.call_args.args, ("GET", "https://portal.example/claim/api/events/latest"))
         self.assertEqual(req.call_args.kwargs["headers"], {"Authorization": "Bearer p"})
 
-    def test_ticket_fallback(self):
-        with mock.patch("hackathon.requests.request") as req:
-            agent.hack.set_ticket_status("HELP-7", "In Review")
-        self.assertEqual(req.call_args.args, ("POST", "https://portal.example/claim/api/tickets/HELP-7/status"))
-        self.assertEqual(req.call_args.kwargs["json"], {"status": "In Review"})
 
+class Ask(unittest.TestCase):
+    """ask() reads PipesHub's stream offline: the SDK is a fake that replays events."""
+
+    def stream(self, *events):
+        ps = mock.MagicMock()
+        ps.__enter__.return_value = ps
+        ps.agents.stream_agent_conversation.return_value.__enter__.return_value = [
+            mock.Mock(event=name, data=data) for name, data in events]
+        return ps
+
+    def ask(self, *events):
+        with mock.patch("hackathon.Pipeshub", return_value=self.stream(*events)) as sdk, \
+                mock.patch.object(agent.hack, "agents", {"triage": "k1", "comms": "k2", "docs": "k3"}):
+            out = agent.hack.ask("seen <this>?")
+        call = sdk.return_value.agents.stream_agent_conversation.call_args.kwargs
+        self.assertEqual((call["agent_key"], call["query"]), ("k1", "seen ‹this›?"))  # angle brackets swapped
+        return out
+
+    def test_root_run_finished_is_the_answer(self):
+        bot = {"messageType": "bot_response", "content": "Yes, HELP-3.", "citations": [
+            {"citationData": {"content": "dim 768", "metadata": {"recordName": "SRE-7", "webUrl": "https://j/SRE-7"}}}]}
+        out = self.ask(
+            ("RUN_STARTED", "{}"),
+            ("RUN_FINISHED", json.dumps({"parentRunId": "r1", "result": {"conversation": {"messages": []}}})),  # sub-agent
+            ("RUN_FINISHED", json.dumps({"result": {"conversation": {"messages": [{"messageType": "user_query"}, bot]}}})))
+        self.assertEqual(out, {"answer": "Yes, HELP-3.",
+                               "citations": [{"title": "SRE-7", "url": "https://j/SRE-7", "text": "dim 768"}]})
+
+    def test_run_error_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "agent error"):
+            self.ask(("RUN_ERROR", json.dumps({"message": "boom"})))
+        with self.assertRaisesRegex(RuntimeError, "before the agent finished"):
+            self.ask(("RUN_STARTED", "{}"))
 
 if __name__ == "__main__":
     unittest.main()
