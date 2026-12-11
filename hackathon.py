@@ -5,6 +5,8 @@
     hack.me()                               # your engineer, agent keys and forks
     hack.events(since)                      # every event after the cursor: {events, next_cursor, has_more}
     hack.verify_webhook(headers, body)      # True when a webhook really came from PipesHub
+    hack.comment_ticket("HELP-12", "PR: https://github.com/me/lumi/pull/3")   # comment on your own ticket
+    hack.set_status("HELP-12", "In Review")                                   # In Progress | In Review | Done
     hack.ask("Have we seen 'expected dim: 768, got 1024' before?")   # {"answer": ..., "citations": [...]}
 
 Listening for events (a webhook server or a polling loop) and deciding what to do with each one is yours to write.
@@ -79,6 +81,14 @@ class Hackathon:
         """
         return self._get("/api/events", params={"since": since}).json()
 
+    def comment_ticket(self, key: str, body: str) -> dict:
+        """Comment on one of your own tickets, as your engineer. {key, comment_id}"""
+        return self._post(f"/api/tickets/{key}/comment", {"body": body}).json()
+
+    def set_status(self, key: str, status: str) -> dict:
+        """Move one of your own tickets to "In Progress", "In Review" or "Done", as your engineer. {key, status}"""
+        return self._post(f"/api/tickets/{key}/status", {"status": status}).json()
+
     def verify_webhook(self, headers, body: bytes, tolerance: int = 300) -> bool:
         """True when a webhook POST was signed with your WEBHOOK_SECRET in the last 5 minutes.
 
@@ -91,6 +101,13 @@ class Hackathon:
             return False  # no secret set, or a missing or stale timestamp (a replay)
         mac = hmac.new(self.webhook_secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
         return hmac.compare_digest(sig, "sha256=" + mac)
+
+    def _post(self, path: str, body: dict) -> requests.Response:
+        """One POST to PipesHub's events API with PIPESHUB_EVENTS_TOKEN. Raises on an error answer."""
+        r = requests.post(self.events_url + path, json=body, timeout=30,
+                          headers={"Authorization": f"Bearer {self.events_token}"})
+        r.raise_for_status()
+        return r
 
     def _get(self, path: str, **kwargs) -> requests.Response:
         """One call to PipesHub's events API with PIPESHUB_EVENTS_TOKEN. Raises on an error answer."""

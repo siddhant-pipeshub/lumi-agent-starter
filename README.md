@@ -6,7 +6,7 @@ Mail, and hands the code to **your coding agent**. Every step shows up live on P
 **Your run**.
 
 What's here:
-- `hackathon.py`: our client for PipesHub's APIs. `me()`, `events(since)`, `verify_webhook(headers, body)` and `ask(question, agent)` (on the official `pipeshub-sdk`). Use it as is.
+- `hackathon.py`: our client for PipesHub's APIs. `me()`, `events(since)`, `verify_webhook(headers, body)`, `comment_ticket(key, body)`, `set_status(key, status)` and `ask(question, agent)` (on the official `pipeshub-sdk`). Use it as is.
 - `agent.py`: yours, empty. Listening for events (webhook or polling), deciding what to do and handing off to your coding agent is what you build, in any files or language.
 - `pip install -r requirements.txt`, then `cp .env.example .env` and paste in the `.env` block from Setup.
 
@@ -14,7 +14,7 @@ What's here:
 
 | Who | What |
 |---|---|
-| **PipesHub** | Starts a run when you post a trigger on the hackathon page, and sends your agent events. Its three agents (`triage`, `comms`, `docs`) act as your engineer: every Jira, Slack, Mail and Confluence change goes through them, and only when your agent asks. |
+| **PipesHub** | Starts a run when you post a trigger on the hackathon page, and sends your agent events. Its three agents (`triage`, `comms`, `docs`) act as your engineer: they make Slack, Mail and Confluence changes and create tickets, only when your agent asks. Ticket comments and status you can also set directly (Tickets, below). |
 | **Your agent** | Your code. It reacts to each event and decides what to ask PipesHub. |
 | **Your coding agent** | It fixes code and docs in **your forks**, and opens and merges the PRs with your own GitHub key and your own LLM key. |
 
@@ -111,6 +111,17 @@ GET $PIPESHUB_EVENTS_URL/api/events?since=<cursor>
 - A timeout, `408`, `429` or `5xx` is retried, up to 4 attempts. The same event id can arrive twice, so handle each
   id once.
 - **Resend**, in the Activity log on **Your run**, sends an event again.
+
+### Tickets
+
+Comment on or move your own tickets directly, as your engineer (same `PIPESHUB_EVENTS_TOKEN`):
+
+```
+POST $PIPESHUB_EVENTS_URL/api/tickets/<key>/comment   {"body": "PR: https://github.com/you/lumi/pull/3"}
+POST $PIPESHUB_EVENTS_URL/api/tickets/<key>/status    {"status": "In Review"}     # In Progress | In Review | Done
+```
+
+Only tickets of your current run: anything else is `404`; a bad status is `400`. You can also ask `triage` or `comms` to do it.
 
 ## PipesHub agents
 

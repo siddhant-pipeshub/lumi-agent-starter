@@ -38,5 +38,16 @@ class Events(unittest.TestCase):
         self.assertEqual(kw["headers"], {"Authorization": "Bearer e"})
 
 
+class Tickets(unittest.TestCase):
+    def test_comment_and_status(self):
+        with mock.patch("hackathon.requests.post") as post:
+            post.return_value.json.return_value = {"ok": True}
+            Hackathon().set_status("HELP-1", "In Review")
+            self.assertEqual(post.call_args.args[0], "https://ph.example/claim/api/tickets/HELP-1/status")
+            self.assertEqual(post.call_args.kwargs["json"], {"status": "In Review"})
+            Hackathon().comment_ticket("HELP-1", "hi")
+            self.assertEqual(post.call_args.args[0], "https://ph.example/claim/api/tickets/HELP-1/comment")
+
+
 if __name__ == "__main__":
     unittest.main()
