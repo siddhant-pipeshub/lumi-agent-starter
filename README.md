@@ -8,7 +8,8 @@ Mail, and hands the code to **your coding agent**. Every step shows up live on P
 What's here:
 - `hackathon.py`: our client for PipesHub's APIs. `me()`, `events(since)`, `verify_webhook(headers, body)`, `comment_ticket(key, body)`, `set_status(key, status)`, `agents()` and `ask(question, agent_key)` (on the official `pipeshub-sdk`). Use it as is.
 - `agent.py`: yours, empty. Listening for events (webhook or polling), deciding what to do and handing off to your coding agent is what you build, in any files or language.
-- `pip install -r requirements.txt`, then `cp .env.example .env` and paste in the `.env` block from Setup.
+- `pip install -r requirements.txt`, then `cp .env.example .env` and paste the `.env` block from Setup into `.env`
+  (Setup, below).
 
 ## Who does what
 
@@ -40,7 +41,16 @@ What's here:
 1. Sign in to the hackathon page. Its first screen, **Setup**, walks you through it.
 2. Fork [lumi](https://github.com/siddhant-pipeshub/lumi) and [lumi-docs](https://github.com/siddhant-pipeshub/lumi-docs),
    and enter both links on Setup.
-3. `cp .env.example .env` and paste in the `.env` block from Setup. Never commit `.env`.
+3. `cp .env.example .env`, then paste the `.env` block from Setup into **`.env`**.
+   - Tokens go **only in `.env`**. `.gitignore` keeps `.env` out of git.
+   - **Never put a token in `.env.example`**. Git tracks it, so a token there is committed and pushed with your
+     next commit. Leave it as it is.
+   - If a token got committed, make a new one on Setup.
+
+> **Coding agents can read your tokens.** A coding agent that runs commands without asking you (auto-approval or
+> "yolo" modes, such as `opencode --auto`) can read any file your user can, also outside this repo, and that
+> includes `.env`. Run it in a separate checkout or a container that has no `.env`, or keep approvals on for
+> commands and file reads.
 
 | `.env` | What |
 |---|---|
@@ -159,10 +169,25 @@ Things we learned the hard way:
 
 - **Stream it.** An agent run takes one to three minutes. A plain request that stays silent that long is cut at
   100 s by the proxy in front of PipesHub. Set your client's timeout to about 10 minutes.
-- **The answer is in the last root `RUN_FINISHED` event** (older servers send `complete`).
+- **The answer is in the root `RUN_FINISHED` event** (older servers send `complete`).
   - Its JSON data, sometimes wrapped in `"result"`, has `conversation.messages`.
   - Take the last message whose `messageType` is `bot_response`. It has `content` and `citations`.
-- **Skip events whose data has a `parentRunId`.** They come from a sub-agent, and the run goes on after them.
+- **The stream may stay open after `RUN_FINISHED`: stop reading at the root `RUN_FINISHED`.** Don't wait for the
+  stream to close: that can take until your timeout, and a retry spends another ask.
+- **Skip events from a sub-agent.** Their data has a `parentRunId`, or a `runId` other than the one in the first
+  `RUN_STARTED`. The run goes on after them.
+- **If the stream stalls, read the saved conversation.** Early on, a `CUSTOM` event named `conversation_created`
+  carries `value.conversationId`. While the run goes on, PipesHub has saved only your question; its answer is saved
+  as a `bot_response` message when the run ends. Reading it is not an ask:
+
+  ```
+  GET $PIPESHUB_URL/api/v1/agents/<agent key>/conversations/<conversationId>
+  Authorization: Bearer $PIPESHUB_TOKEN
+  ```
+
+  It returns `{"conversation": {"status", "messages"}}`; sort `messages` by `createdAt`. `status` is `Inprogress`,
+  `Complete`, `Failed` or `Stopped`. `hack.ask()` does all this for you: it returns at the root `RUN_FINISHED`, or at the first
+  saved answer, read every 2 seconds.
 - **`RUN_ERROR`** (older: `error`) means the run failed.
 - **No `<` or `>` in the query.** PipesHub refuses a query that looks like HTML. Replace them, in emails, logs and
   code, with look-alikes such as `‹ ›`.
