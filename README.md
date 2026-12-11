@@ -6,7 +6,7 @@ Mail, and hands the code to **your coding agent**. Every step shows up live on P
 **Your run**.
 
 What's here:
-- `hackathon.py`: our client for PipesHub's APIs. `me()`, `events(since)`, `verify_webhook(headers, body)`, `comment_ticket(key, body)`, `set_status(key, status)` and `ask(question, agent)` (on the official `pipeshub-sdk`). Use it as is.
+- `hackathon.py`: our client for PipesHub's APIs. `me()`, `events(since)`, `verify_webhook(headers, body)`, `comment_ticket(key, body)`, `set_status(key, status)`, `agents()` and `ask(question, agent_key)` (on the official `pipeshub-sdk`). Use it as is.
 - `agent.py`: yours, empty. Listening for events (webhook or polling), deciding what to do and handing off to your coding agent is what you build, in any files or language.
 - `pip install -r requirements.txt`, then `cp .env.example .env` and paste in the `.env` block from Setup.
 
@@ -64,7 +64,6 @@ Every events call sends `Authorization: Bearer $PIPESHUB_EVENTS_TOKEN`. A wrong 
 ```json
 {"engineer": {"name": "...", "email": "..."},
  "pipeshub_url": "https://...",
- "agents": {"triage": "<agent key>", "comms": "<agent key>", "docs": "<agent key>"},
  "forks": {"app": "https://github.com/you/lumi", "docs": "https://github.com/you/lumi-docs"}}
 ```
 
@@ -134,7 +133,16 @@ You can open your agents in PipesHub and read or change their prompts.
 | `comms` | Replies in Slack threads and Mail. Updates Jira tickets. Writes Confluence pages. |
 | `docs` | Knows the docs repo. It only reads. |
 
-Ask one with `PIPESHUB_TOKEN` and the agent's key from `/api/me`:
+List them with `PIPESHUB_TOKEN`, and pick the one you want by its `name`:
+
+```
+GET $PIPESHUB_URL/api/v1/agents
+Authorization: Bearer $PIPESHUB_TOKEN
+```
+
+In Python: `hack.agents()`, or the SDK's `agents.list_agents()`. Each agent has a `key`, `name` and `description`.
+
+Ask one with its key:
 
 ```
 POST $PIPESHUB_URL/api/v1/agents/<agent key>/conversations/stream
