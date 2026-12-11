@@ -72,7 +72,6 @@ One class, `Hackathon`:
 | `me()` | your engineer, your three agent keys and your forks |
 | `latest_event()` | the latest event, or `None` |
 | `verify_webhook(headers, body)` | `True` when a webhook really came from the portal |
-| `comment_ticket(key, body)`, `set_ticket_status(key, status)` | **fallback only**, see below |
 
 | Agent | Does |
 |---|---|
@@ -82,10 +81,6 @@ One class, `Hackathon`:
 
 PipesHub acts as your engineer: it sees only what they may see, and its actions are theirs. You can open your
 agents in PipesHub and change their prompts.
-
-**The ticket fallback.** The intended way to comment on and move tickets is to ask PipesHub (`triage`) to do it with
-its Jira actions. `comment_ticket()` and `set_ticket_status()` call the portal's REST API directly, only on your own
-tickets, and only while the organisers leave them on. Use them if an action lets you down, not instead of PipesHub.
 
 ## Start again
 
