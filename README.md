@@ -41,9 +41,9 @@ python -m unittest                                      # checks the wiring; cal
 | `.env` | From |
 |---|---|
 | `PIPESHUB_URL` | the portal |
-| `PIPESHUB_TOKEN` | the portal's Setup page, step 2: **Create my PipesHub token** (shown once, valid 7 days) |
+| `PIPESHUB_TOKEN` | the portal's Setup page, step 4: **Create my PipesHub token** (shown once, valid 7 days) |
 | `PORTAL_URL`, `PORTAL_TOKEN` | the portal's Setup page, step 5 (the `.env` block) |
-| `WEBHOOK_SECRET` | the portal's Setup page, step 4, only for webhooks |
+| `WEBHOOK_SECRET` | the portal's Setup page, step 3, only for webhooks |
 
 Your **coding agent** runs on **your own LLM key** (Claude Code, Codex, aider, pi, your own...). PipesHub asks are on
 us, up to the cap the portal shows, so make each one count.
@@ -55,7 +55,7 @@ python agent.py            # webhook: POST /webhook on :8080
 python agent.py --poll     # polling
 ```
 
-- **Webhook.** Put your public https URL, ending in `/webhook`, on the portal's Setup page (step 4). A tunnel or a reverse
+- **Webhook.** Put your public https URL, ending in `/webhook`, on the portal's Setup page (step 3). A tunnel or a reverse
   proxy in front of port 8080 is fine; private addresses are refused. Every event is delivered and signed:
   `X-Hackathon-Signature` is `sha256=` + the hex HMAC-SHA256 of `X-Hackathon-Timestamp + "." + body` with your
   `WEBHOOK_SECRET`. `agent.py` checks it for you.
