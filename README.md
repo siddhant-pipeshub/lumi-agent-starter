@@ -2,7 +2,7 @@
 
 **Lumi**, Lumenfold's helpdesk bot, just broke. You'll build the agent that handles it end to end. It reacts to
 events from the hackathon portal, uses **PipesHub** to find the company's knowledge and to act in Jira, Confluence,
-Slack and Mail, and hands the code to **your coding agent**. Every step shows up live on the portal's Home page.
+Slack and Mail, and hands the code to **your coding agent**. Every step shows up live on the portal's **Your run** page.
 
 This repo has no code. **You write all of it**, in any language: receiving events, calling PipesHub, driving your
 coding agent. What we give you is below: our endpoints, the events they send, and the flow they expect.
@@ -108,7 +108,7 @@ GET $PORTAL_URL/api/events?since=<cursor>
 - Answer `2xx` within **5 s**, and do the work in the background: PipesHub asks take minutes.
 - A timeout, `408`, `429` or `5xx` is retried, up to 4 attempts. The same event id can arrive twice, so handle each
   id once.
-- Setup's **Resend** sends an event again.
+- **Resend**, in the Activity log on **Your run**, sends an event again.
 
 ## The PipesHub API
 
