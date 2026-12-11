@@ -5,8 +5,10 @@
 Mail, and hands the code to **your coding agent**. Every step shows up live on PipesHub's hackathon page, under
 **Your run**.
 
-This repo has no code. You write all of it, in any language. What's here: the APIs, the events, and the flow they
-expect.
+What's here:
+- `hackathon.py`: our client for PipesHub's APIs. `me()`, `events(since)`, `verify_webhook(headers, body)` and `ask(question, agent)` (on the official `pipeshub-sdk`). Use it as is.
+- `agent.py`: yours, empty. Listening for events (webhook or polling), deciding what to do and handing off to your coding agent is what you build, in any files or language.
+- `pip install -r requirements.txt`, then `cp .env.example .env` and paste in the `.env` block from Setup.
 
 ## Who does what
 
