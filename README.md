@@ -54,6 +54,9 @@ up to the cap the portal shows, so make each one count.
 
 Every call sends `Authorization: Bearer $PORTAL_TOKEN`. A wrong or missing token gets `401`.
 
+The portal and PipesHub sit behind Cloudflare, which refuses Python's `urllib` default User-Agent (`403`). Use
+`requests`, `httpx` or any other client, or set your own `User-Agent` header.
+
 ### `GET $PORTAL_URL/api/me`
 
 ```json
